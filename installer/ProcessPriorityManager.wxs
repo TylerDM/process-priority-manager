@@ -1,0 +1,64 @@
+<!--
+  Per-machine MSI for Process Priority Manager: installs to
+  Program Files\ProcessPriorityManager, adds a Start Menu shortcut, and
+  launches the app when it finishes. It is per-machine because the settings
+  the app edits are machine-wide (HKLM) and need administrator rights anyway.
+  Installing a newer MSI replaces the old version in place; Settings > Apps
+  removes it. Uninstalling leaves the priority settings in place.
+
+  Built by scripts/build-msi.ps1, which passes Version, ExePath and IconPath.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- UpgradeCode must never change: it is how a new MSI finds the old install. -->
+  <Package Name="Process Priority Manager"
+           Manufacturer="Tyler M"
+           Version="$(Version)"
+           UpgradeCode="6B3E01BB-4B61-4FFD-AA0A-EC664C1986B2"
+           Scope="perMachine">
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Process Priority Manager is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Shown next to the app in Settings > Apps. -->
+    <Icon Id="AppIcon.ico" SourceFile="$(IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/TylerDM/process-priority-manager" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="ProcessPriorityManager">
+        <Component Id="App" Guid="D722AEBE-1A37-4D13-83D6-C2F7842069CF">
+          <File Id="AppExe" Source="$(ExePath)" Name="process-priority-manager.exe" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="56824197-B1B3-4D22-9835-A90270FF5C4E">
+        <Shortcut Id="StartMenu" Name="Process Priority Manager" Target="[#AppExe]"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Description="Choose the priority Windows starts each program at" />
+        <RegistryValue Root="HKLM" Key="Software\ProcessPriorityManager" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentRef Id="App" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+
+    <!--
+      Start the app once installing (or upgrading) is done; not on uninstall.
+      Impersonate="yes" starts it as the user, not elevated: the app asks for
+      admin rights itself when it needs them.
+    -->
+    <CustomAction Id="LaunchApp" Directory="INSTALLFOLDER"
+                  ExeCommand="&quot;[#AppExe]&quot;"
+                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="LaunchApp" After="InstallFinalize" Condition="NOT (REMOVE~=&quot;ALL&quot;) AND UILevel &gt;= 3" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

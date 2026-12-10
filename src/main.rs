@@ -1,0 +1,15 @@
+// Release builds have no console window; debug builds keep one for logging.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod elevation;
+mod manager;
+mod priority;
+mod store;
+
+fn main() {
+    if let Err(error) = windows_reactor::App::run_component::<manager::Manager>(()) {
+        // The runtime-missing case has already shown its own dialog.
+        eprintln!("process-priority-manager: {error}");
+        std::process::exit(1);
+    }
+}

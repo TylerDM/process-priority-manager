@@ -1,0 +1,26 @@
+[package]
+name = "process-priority-manager"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Choose the CPU and disk priority Windows starts each program at"
+license = "MIT"
+
+[dependencies]
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-reactor = "0.101.0"
+windows-registry = "0.101.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[build-dependencies]
+embed-resource = "3.0.12"
