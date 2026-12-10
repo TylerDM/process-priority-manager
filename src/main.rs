@@ -2,9 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod elevation;
+mod http;
 mod manager;
 mod priority;
 mod store;
+mod update;
 
 fn main() {
     if let Err(error) = windows_reactor::App::run_component::<manager::Manager>(()) {

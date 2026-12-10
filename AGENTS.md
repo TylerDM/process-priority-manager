@@ -20,6 +20,8 @@ edits those values.
 | `src/store.rs`     | reads and writes rules in the registry; its tests use HKCU only      |
 | `src/priority.rs`  | the priority enums, their raw registry values, name normalization   |
 | `src/elevation.rs` | is-elevated check and "Restart as administrator"                     |
+| `src/update.rs`    | GitHub release check on open, MSI download and install               |
+| `src/http.rs`      | minimal HTTPS GET over WinHTTP                                       |
 | `installer/`       | the per-machine WiX MSI; `scripts/build-msi.ps1` builds it           |
 | `app.manifest`     | embedded by `build.rs`: asInvoker, per-monitor DPI                   |
 | `assets/`          | `app.ico` (exe and window) and `app.png` (title bar), drawn by `scripts/make-icon.ps1` |
@@ -55,8 +57,8 @@ edits those values.
   replaces the installed one.
 - **Releases come from tags.** `scripts/release.ps1 X.Y.Z` bumps
   `Cargo.toml`, tags and pushes; the release workflow refuses a tag that
-  doesn't match. The asset stays named `ProcessPriorityManager.msi` so the
-  latest-download link keeps working.
+  doesn't match. The asset must stay named `ProcessPriorityManager.msi`:
+  the updater looks for that name, and the latest-download link uses it.
 - **Line endings are LF everywhere** except `.bat`/`.cmd`. See
   `.gitattributes`.
 

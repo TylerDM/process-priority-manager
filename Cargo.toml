@@ -7,8 +7,11 @@ description = "Choose the CPU and disk priority Windows starts each program at"
 license = "MIT"
 
 [dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 windows = { version = "0.101.0", features = [
     "Win32_Foundation",
+    "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_System_Threading",
     "Win32_UI_Shell",

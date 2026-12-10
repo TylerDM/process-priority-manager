@@ -9,6 +9,8 @@
 use crate::elevation;
 use crate::priority::{CpuPriority, IoPriority, Rule, normalize_image};
 use crate::store::{self, Store};
+use crate::update::{self, Release};
+use std::path::PathBuf;
 use windows_reactor::*;
 
 const ICON_PNG: &[u8] = include_bytes!("../assets/app.png");
@@ -19,6 +21,7 @@ const GLYPH_APP: &str = "\u{ECAA}";
 const GLYPH_SHIELD: &str = "\u{EA18}";
 const GLYPH_DELETE: &str = "\u{E74D}";
 const GLYPH_REFRESH: &str = "\u{E72C}";
+const GLYPH_UPDATE: &str = "\u{E896}";
 
 // Fixed widths, so the column headings line up with every card.
 const COMBO_WIDTH: f64 = 168.0;
@@ -45,10 +48,35 @@ pub struct Manager {
     confirm_remove: Option<String>,
     name_ref: ElementRef<TextBox>,
     icon_path: Option<String>,
+    update: UpdateState,
+}
+
+/// Where the GitHub release check is. The app checks once when it opens;
+/// "Check for updates" in the footer checks again.
+enum UpdateState {
+    Idle,
+    Checking { manual: bool },
+    UpToDate,
+    Available(Release),
+    Downloading(Release),
+}
+
+fn check_for_updates(context: &ComponentContext<Manager>, manual: bool) {
+    _ = context.spawn_background(move |_| Message::Checked {
+        manual,
+        result: update::check(),
+    });
 }
 
 #[derive(Clone)]
 pub enum Message {
+    CheckForUpdates,
+    Checked {
+        manual: bool,
+        result: Result<Option<Release>, String>,
+    },
+    InstallUpdate,
+    Downloaded(Result<PathBuf, String>),
     NameChanged(String),
     NewCpuChanged(Option<usize>),
     NewIoChanged(Option<usize>),
@@ -183,6 +211,13 @@ impl Manager {
         }
     }
 
+    fn update_failed(&mut self, message: String) {
+        self.error = Some(format!("Couldn't update: {message}"));
+        if let UpdateState::Downloading(release) = &self.update {
+            self.update = UpdateState::Available(release.clone());
+        }
+    }
+
     fn rust_toolchain_listed(&self) -> bool {
         RUST_TOOLCHAIN
             .iter()
@@ -194,7 +229,8 @@ impl Component for Manager {
     type Message = Message;
     type Input = ();
 
-    fn create(_input: &(), _context: &ComponentContext<Self>) -> Self {
+    fn create(_input: &(), context: &ComponentContext<Self>) -> Self {
+        check_for_updates(context, false);
         let mut manager = Self {
             store: Store::system(),
             elevated: elevation::is_elevated(),
@@ -207,12 +243,13 @@ impl Component for Manager {
             confirm_remove: None,
             name_ref: ElementRef::new(),
             icon_path: write_window_icon(),
+            update: UpdateState::Idle,
         };
         manager.reload();
         manager
     }
 
-    fn update(&mut self, message: Message, _context: &ComponentContext<Self>) {
+    fn update(&mut self, message: Message, context: &ComponentContext<Self>) {
         match message {
             Message::NameChanged(name) => {
                 self.new_name = name;
@@ -271,6 +308,36 @@ impl Component for Manager {
                 // Declined at the UAC prompt: stay open, read-only.
             }
             Message::DismissError => self.error = None,
+            Message::CheckForUpdates => {
+                self.update = UpdateState::Checking { manual: true };
+                check_for_updates(context, true);
+            }
+            Message::Checked { manual, result } => {
+                self.update = match result {
+                    Ok(Some(release)) => UpdateState::Available(release),
+                    Ok(None) if manual => UpdateState::UpToDate,
+                    Err(e) if manual => {
+                        self.error = Some(format!("Couldn't check for updates: {e}"));
+                        UpdateState::Idle
+                    }
+                    // A failed check at startup stays quiet.
+                    _ => UpdateState::Idle,
+                };
+            }
+            Message::InstallUpdate => {
+                if let UpdateState::Available(release) = &self.update {
+                    let release = release.clone();
+                    self.update = UpdateState::Downloading(release.clone());
+                    _ = context
+                        .spawn_background(move |_| Message::Downloaded(update::download(&release)));
+                }
+            }
+            Message::Downloaded(Ok(msi)) => match update::install(&msi) {
+                // The installer replaces the exe, so get out of its way.
+                Ok(()) => std::process::exit(0),
+                Err(e) => self.update_failed(format!("Couldn't start the installer: {e}")),
+            },
+            Message::Downloaded(Err(e)) => self.update_failed(e),
         }
     }
 
@@ -285,6 +352,9 @@ impl Component for Manager {
         context.window_visuals(visuals);
 
         let mut sections = vec![KeyedView::new("header", self.header())];
+        if let Some(card) = self.update_card(context) {
+            sections.push(KeyedView::new("update", card));
+        }
         if !self.elevated {
             sections.push(KeyedView::new("elevate", self.elevation_card(context)));
         }
@@ -302,7 +372,7 @@ impl Component for Manager {
         }
         sections.push(KeyedView::new("add", self.add_section(context)));
         sections.push(KeyedView::new("list", self.list_section(context)));
-        sections.push(KeyedView::new("footer", footer()));
+        sections.push(KeyedView::new("footer", footer(&self.update, context)));
 
         let title_bar = TitleBar::new()
             .title("Process Priority Manager")
@@ -342,6 +412,49 @@ impl Manager {
                     .opacity(0.75),
             ))
             .into()
+    }
+
+    /// Offers a newer release from GitHub, while there is one.
+    fn update_card(&self, context: &mut ViewContext<Self>) -> Option<View> {
+        let (release, downloading) = match &self.update {
+            UpdateState::Available(release) => (release, false),
+            UpdateState::Downloading(release) => (release, true),
+            _ => return None,
+        };
+        Some(card(
+            Grid::new()
+                .columns([GridLength::Auto, GridLength::STAR, GridLength::Auto])
+                .column_spacing(16.0)
+                .children((
+                    FontIcon::new()
+                        .glyph(GLYPH_UPDATE)
+                        .font_size(20.0)
+                        .vertical_alignment(VerticalAlignment::Center),
+                    StackPanel::new()
+                        .spacing(2.0)
+                        .vertical_alignment(VerticalAlignment::Center)
+                        .grid_column(1)
+                        .children((
+                            body_strong(&format!("Version {} is available", release.version)),
+                            caption(&format!(
+                                "You have version {}. The update installs in a moment and \
+                                 reopens the app; your priorities are kept.",
+                                update::CURRENT_VERSION
+                            )),
+                        )),
+                    Button::new()
+                        .style(ButtonStyle::Accent)
+                        .vertical_alignment(VerticalAlignment::Center)
+                        .is_enabled(!downloading)
+                        .on_click(context.message(Message::InstallUpdate))
+                        .grid_column(2)
+                        .content(if downloading {
+                            "Downloading…"
+                        } else {
+                            "Install update"
+                        }),
+                )),
+        ))
     }
 
     fn elevation_card(&self, context: &mut ViewContext<Self>) -> View {
@@ -631,7 +744,32 @@ fn column_headings() -> View {
         .into()
 }
 
-fn footer() -> View {
+fn footer(update: &UpdateState, context: &mut ViewContext<Manager>) -> View {
+    let status = match update {
+        UpdateState::Checking { manual: true } => Some("Checking for updates…"),
+        UpdateState::UpToDate => Some("You have the latest version."),
+        _ => None,
+    };
+    let mut version_line: Vec<View> = vec![
+        caption(&format!("Version {}", update::CURRENT_VERSION))
+            .vertical_alignment(VerticalAlignment::Center)
+            .into(),
+    ];
+    match status {
+        Some(status) => version_line.push(
+            caption(status)
+                .vertical_alignment(VerticalAlignment::Center)
+                .into(),
+        ),
+        None => version_line.push(
+            HyperlinkButton::new()
+                .is_enabled(!matches!(update, UpdateState::Downloading(_)))
+                .on_click(context.message(Message::CheckForUpdates))
+                .content("Check for updates")
+                .into(),
+        ),
+    }
+
     StackPanel::new()
         .spacing(4.0)
         .children((
@@ -645,6 +783,10 @@ fn footer() -> View {
                 store::IFEO_PATH
             ))
             .is_text_selection_enabled(true),
+            StackPanel::new()
+                .orientation(Orientation::Horizontal)
+                .spacing(8.0)
+                .children(version_line),
         ))
         .into()
 }

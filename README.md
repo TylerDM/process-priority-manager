@@ -31,6 +31,8 @@ It needs the [Windows App Runtime](https://learn.microsoft.com/windows/apps/wind
 
 The MSI isn't code-signed, so the first time, SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**.
 
+**Updates:** the app checks GitHub for a newer release each time it opens. When there is one, a card at the top offers it; **Install update** downloads the MSI, installs it (Windows asks for admin rights) and reopens the app. **Check for updates** at the bottom of the page checks right away. Installing a newer MSI by hand works too.
+
 **Uninstalling** (Settings → Apps → Installed apps → Process Priority Manager → Uninstall) keeps the priorities you set. Remove them in the app first if you want them gone.
 
 ## Building
@@ -61,7 +63,7 @@ pwsh -File install.ps1
 pwsh -File scripts/release.ps1 0.2.0
 ```
 
-That bumps the version in `Cargo.toml`, commits, tags `v0.2.0` and pushes. The tag starts `.github/workflows/release.yml`, which builds the MSI and publishes the GitHub release. Versions must go up: the MSI refuses to downgrade.
+That bumps the version in `Cargo.toml`, commits, tags `v0.2.0` and pushes. The tag starts `.github/workflows/release.yml`, which builds the MSI and publishes the GitHub release; installed copies offer the update the next time they open. Versions must go up: the updater only offers a release newer than what's running, and the MSI refuses to downgrade. Releasing the version `Cargo.toml` already has (as for the first release) just tags the current commit.
 
 ## Cross-platform development
 

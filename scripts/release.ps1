@@ -27,9 +27,15 @@ try {
     cargo check --quiet # updates Cargo.lock to the new version
     if ($LASTEXITCODE -ne 0) { throw 'cargo check failed' }
 
-    git commit --quiet -am "Release v$Version"
+    # Releasing the version Cargo.toml already has (the first release) changes
+    # nothing, so there is nothing to commit: tag the current commit.
+    if (git status --porcelain) {
+        git commit --quiet -am "Release v$Version"
+        if ($LASTEXITCODE -ne 0) { throw 'git commit failed' }
+    }
     git tag "v$Version"
     git push --quiet origin main "v$Version"
+    if ($LASTEXITCODE -ne 0) { throw 'git push failed' }
     Write-Host "Pushed v$Version. The release workflow is building it:"
     Write-Host '  https://github.com/TylerDM/process-priority-manager/actions/workflows/release.yml'
 } finally {
