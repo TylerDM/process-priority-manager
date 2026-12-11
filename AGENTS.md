@@ -19,6 +19,7 @@ edits those values.
 | `src/manager.rs`   | the window: state, messages and the Fluent layout                    |
 | `src/store.rs`     | reads and writes rules in the registry; its tests use HKCU only      |
 | `src/priority.rs`  | the priority enums, their raw registry values, name normalization   |
+| `src/icons.rs`     | finds each program's exe and turns its shell icon into a PNG         |
 | `src/elevation.rs` | is-elevated check and "Restart as administrator"                     |
 | `src/update.rs`    | GitHub release check on open, MSI download and install               |
 | `src/http.rs`      | minimal HTTPS GET over WinHTTP                                       |

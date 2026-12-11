@@ -3,6 +3,7 @@
 
 mod elevation;
 mod http;
+mod icons;
 mod manager;
 mod priority;
 mod store;

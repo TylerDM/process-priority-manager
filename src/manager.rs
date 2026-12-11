@@ -7,9 +7,11 @@
 //! button.
 
 use crate::elevation;
+use crate::icons;
 use crate::priority::{CpuPriority, IoPriority, Rule, normalize_image};
 use crate::store::{self, Store};
 use crate::update::{self, Release};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use windows_reactor::*;
 
@@ -26,6 +28,7 @@ const GLYPH_UPDATE: &str = "\u{E896}";
 // Fixed widths, so the column headings line up with every card.
 const COMBO_WIDTH: f64 = 168.0;
 const ACTION_WIDTH: f64 = 40.0;
+const ICON_WIDTH: f64 = 24.0;
 const CARD_PADDING: f64 = 16.0;
 const CONTENT_MAX_WIDTH: f64 = 1000.0;
 
@@ -49,6 +52,10 @@ pub struct Manager {
     name_ref: ElementRef<TextBox>,
     icon_path: Option<String>,
     update: UpdateState,
+    /// Program icons by lowercase name, and the names already looked up, so
+    /// each is looked up once (Refresh retries the ones not found).
+    icons: HashMap<String, EncodedImage>,
+    icons_requested: HashSet<String>,
 }
 
 /// Where the GitHub release check is. The app checks once when it opens;
@@ -77,6 +84,7 @@ pub enum Message {
     },
     InstallUpdate,
     Downloaded(Result<PathBuf, String>),
+    IconsLoaded(HashMap<String, Vec<u8>>),
     NameChanged(String),
     NewCpuChanged(Option<usize>),
     NewIoChanged(Option<usize>),
@@ -218,6 +226,38 @@ impl Manager {
         }
     }
 
+    /// Looks up, off the UI thread, the icons of listed programs not yet
+    /// looked up.
+    fn request_icons(&mut self, context: &ComponentContext<Self>) {
+        let missing: Vec<String> = self
+            .rules
+            .iter()
+            .filter(|r| self.icons_requested.insert(r.image.to_lowercase()))
+            .map(|r| r.image.clone())
+            .collect();
+        if !missing.is_empty() {
+            _ = context.spawn_background(move |_| Message::IconsLoaded(icons::load(missing)));
+        }
+    }
+
+    /// The program's own icon once it is loaded, a generic one until then or
+    /// if its file can't be found.
+    fn program_icon(&self, image: &str) -> View {
+        match self.icons.get(&image.to_lowercase()) {
+            Some(icon) => Image::new()
+                .source_data(icon.clone())
+                .width(ICON_WIDTH)
+                .height(ICON_WIDTH)
+                .vertical_alignment(VerticalAlignment::Center)
+                .into(),
+            None => FontIcon::new()
+                .glyph(GLYPH_APP)
+                .font_size(20.0)
+                .vertical_alignment(VerticalAlignment::Center)
+                .into(),
+        }
+    }
+
     fn rust_toolchain_listed(&self) -> bool {
         RUST_TOOLCHAIN
             .iter()
@@ -244,8 +284,11 @@ impl Component for Manager {
             name_ref: ElementRef::new(),
             icon_path: write_window_icon(),
             update: UpdateState::Idle,
+            icons: HashMap::new(),
+            icons_requested: HashSet::new(),
         };
         manager.reload();
+        manager.request_icons(context);
         manager
     }
 
@@ -299,7 +342,15 @@ impl Component for Manager {
             }
             Message::Refresh => {
                 self.error = None;
+                // Look again for programs installed or started since.
+                let icons = &self.icons;
+                self.icons_requested.retain(|name| icons.contains_key(name));
                 self.reload();
+            }
+            Message::IconsLoaded(loaded) => {
+                for (name, png) in loaded {
+                    self.icons.insert(name, EncodedImage::new(png));
+                }
             }
             Message::Elevate => {
                 if elevation::relaunch_elevated() {
@@ -339,6 +390,7 @@ impl Component for Manager {
             },
             Message::Downloaded(Err(e)) => self.update_failed(e),
         }
+        self.request_icons(context);
     }
 
     fn view(&self, _input: &(), context: &mut ViewContext<Self>) -> View {
@@ -671,10 +723,7 @@ impl Manager {
                 .columns(row_columns())
                 .column_spacing(12.0)
                 .children((
-                    FontIcon::new()
-                        .glyph(GLYPH_APP)
-                        .font_size(20.0)
-                        .vertical_alignment(VerticalAlignment::Center),
+                    self.program_icon(&rule.image),
                     TextBlock::new()
                         .text(rule.image.as_str())
                         .text_trimming(TextTrimming::CharacterEllipsis)
@@ -713,7 +762,7 @@ impl Manager {
 
 fn row_columns() -> [GridLength; 5] {
     [
-        GridLength::Pixel(20.0),
+        GridLength::Pixel(ICON_WIDTH),
         GridLength::STAR,
         GridLength::Pixel(COMBO_WIDTH),
         GridLength::Pixel(COMBO_WIDTH),
