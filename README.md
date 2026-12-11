@@ -2,6 +2,8 @@
 
 A small Windows app for choosing the CPU and disk priority Windows starts each program at. Set `cargo.exe` to below normal and a big build stops making the rest of the PC sluggish.
 
+![Process Priority Manager listing cargo.exe and rustc.exe at below normal and SnippingTool.exe at high CPU priority](docs/screenshot.png)
+
 - **Add a program** by name (`cargo`, `cargo.exe`, or a full path) with a CPU priority (Low, Below normal, Normal, Above normal, High) and a disk priority (Very low, Low, Normal). Either can be left at **Windows default**.
 - **Change** a program's priorities from its row; changes are saved as soon as you pick them.
 - **Remove** a program to let Windows choose again.
@@ -60,10 +62,10 @@ pwsh -File install.ps1
 ## Releasing
 
 ```bash
-pwsh -File scripts/release.ps1 0.2.0
+pwsh -File scripts/release.ps1 1.0.0
 ```
 
-That bumps the version in `Cargo.toml`, commits, tags `v0.2.0` and pushes. The tag starts `.github/workflows/release.yml`, which builds the MSI and publishes the GitHub release; installed copies offer the update the next time they open. Versions must go up: the updater only offers a release newer than what's running, and the MSI refuses to downgrade. Releasing the version `Cargo.toml` already has (as for the first release) just tags the current commit.
+That bumps the version in `Cargo.toml`, commits, tags `v1.0.0` and pushes. The tag starts `.github/workflows/release.yml`, which builds the MSI and publishes the GitHub release; installed copies offer the update the next time they open. Versions must go up: the updater only offers a release newer than what's running, and the MSI refuses to downgrade. Releasing the version `Cargo.toml` already has (as for the first release) just tags the current commit.
 
 ## Cross-platform development
 
