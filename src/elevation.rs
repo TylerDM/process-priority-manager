@@ -2,6 +2,7 @@
 //! them. The app starts unelevated (see app.manifest) so it opens without a
 //! UAC prompt; saving to HKLM is what needs the rights.
 
+use crate::package;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
@@ -34,7 +35,14 @@ pub fn is_elevated() -> bool {
 /// start, which includes the user choosing No at the UAC prompt; the caller
 /// exits only on true.
 pub fn relaunch_elevated() -> bool {
-    let Ok(exe) = std::env::current_exe() else {
+    // Packaged, the exe must be started through the execution alias, or the
+    // elevated copy would run without package identity.
+    let exe = if package::is_packaged() {
+        package::alias_path()
+    } else {
+        std::env::current_exe().ok()
+    };
+    let Some(exe) = exe else {
         return false;
     };
     let exe = HSTRING::from(exe.as_os_str());

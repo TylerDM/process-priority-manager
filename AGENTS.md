@@ -23,7 +23,9 @@ edits those values.
 | `src/elevation.rs` | is-elevated check and "Restart as administrator"                     |
 | `src/update.rs`    | GitHub release check on open, MSI download and install               |
 | `src/http.rs`      | minimal HTTPS GET over WinHTTP                                       |
+| `src/package.rs`   | whether this copy runs from the Store's MSIX package; its alias path |
 | `installer/`       | the per-machine WiX MSI; `scripts/build-msi.ps1` builds it           |
+| `installer/msix/`  | the Store package's manifest and identity; `scripts/build-msix.ps1` builds it |
 | `app.manifest`     | embedded by `build.rs`: asInvoker, per-monitor DPI                   |
 | `assets/`          | `app.ico` (exe and window) and `app.png` (title bar), drawn by `scripts/make-icon.ps1` |
 
@@ -60,6 +62,13 @@ edits those values.
   `Cargo.toml`, tags and pushes; the release workflow refuses a tag that
   doesn't match. The asset must stay named `ProcessPriorityManager.msi`:
   the updater looks for that name, and the latest-download link uses it.
+- **One exe, two installs.** The MSI and the Store's MSIX package ship the
+  same exe; `package::is_packaged()` tells them apart at run time. Packaged,
+  the Store owns updates (no update check, link or card), and "Restart as
+  administrator" starts the package's execution alias, whose name must match
+  `ALIAS` in `src/package.rs`: starting the exe by path would drop package
+  identity. Elevation needs the restricted `allowElevation` capability. Test
+  packaged changes with `scripts/build-msix.ps1 -Register` (Developer Mode).
 - **Line endings are LF everywhere** except `.bat`/`.cmd`. See
   `.gitattributes`.
 

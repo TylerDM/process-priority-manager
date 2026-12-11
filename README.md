@@ -61,6 +61,19 @@ pwsh -File install.ps1
 
 `install.ps1 -Uninstall` removes it.
 
+### Microsoft Store package
+
+`scripts/build-msix.ps1` builds `target\msix\ProcessPriorityManager.msix`, the package for the Microsoft Store, from the same exe. The manifest is `installer\msix\AppxManifest.xml`; the package identity Partner Center assigns goes in `installer\msix\store.json` (it holds placeholders until the name is reserved). The package is unsigned, because the Store signs it.
+
+The exe notices when it runs from a package and behaves as a Store app should:
+
+- the Store installs the Windows App Runtime and updates, so there's no update check, no **Check for updates** and no update card;
+- **Restart as administrator** starts the package's execution alias elevated, so the elevated copy is still the Store app. The manifest declares the restricted `allowElevation` capability for that, which Partner Center asks you to justify when you submit: the app edits machine-wide settings under HKLM, which only an administrator can change.
+
+The priorities themselves live in the real HKLM in both installs, so the MSI and Store versions see the same settings, and uninstalling either keeps them.
+
+To try the packaged app, turn on Developer Mode (Settings → System → For developers), quit any other running copy, and run `scripts/build-msix.ps1 -Register`. `Get-AppxPackage *ProcessPriorityManager* | Remove-AppxPackage` removes it.
+
 ## Releasing
 
 ```bash

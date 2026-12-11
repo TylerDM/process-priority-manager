@@ -5,6 +5,7 @@ mod elevation;
 mod http;
 mod icons;
 mod manager;
+mod package;
 mod priority;
 mod store;
 mod update;

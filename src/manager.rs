@@ -8,6 +8,7 @@
 
 use crate::elevation;
 use crate::icons;
+use crate::package;
 use crate::priority::{CpuPriority, IoPriority, Rule, normalize_image};
 use crate::store::{self, Store};
 use crate::update::{self, Release};
@@ -59,7 +60,8 @@ pub struct Manager {
 }
 
 /// Where the GitHub release check is. The app checks once when it opens;
-/// "Check for updates" in the footer checks again.
+/// "Check for updates" in the footer checks again. The Store build never
+/// checks: the Microsoft Store updates it.
 enum UpdateState {
     Idle,
     Checking { manual: bool },
@@ -69,6 +71,9 @@ enum UpdateState {
 }
 
 fn check_for_updates(context: &ComponentContext<Manager>, manual: bool) {
+    if package::is_packaged() {
+        return;
+    }
     _ = context.spawn_background(move |_| Message::Checked {
         manual,
         result: update::check(),
@@ -359,6 +364,7 @@ impl Component for Manager {
                 // Declined at the UAC prompt: stay open, read-only.
             }
             Message::DismissError => self.error = None,
+            Message::CheckForUpdates if package::is_packaged() => {}
             Message::CheckForUpdates => {
                 self.update = UpdateState::Checking { manual: true };
                 check_for_updates(context, true);
@@ -805,6 +811,11 @@ fn footer(update: &UpdateState, context: &mut ViewContext<Manager>) -> View {
             .into(),
     ];
     match status {
+        _ if package::is_packaged() => version_line.push(
+            caption("The Microsoft Store keeps Process Priority Manager up to date.")
+                .vertical_alignment(VerticalAlignment::Center)
+                .into(),
+        ),
         Some(status) => version_line.push(
             caption(status)
                 .vertical_alignment(VerticalAlignment::Center)
