@@ -1,6 +1,6 @@
 [package]
 name = "process-priority-manager"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 description = "Choose the CPU and disk priority Windows starts each program at"
