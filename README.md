@@ -29,6 +29,8 @@ Because the key is machine-wide, **changing it needs administrator rights**. The
 
 Download **[ProcessPriorityManager.msi](https://github.com/TylerDM/process-priority-manager/releases/latest/download/ProcessPriorityManager.msi)** from the latest release and run it. It installs for all users into `Program Files\ProcessPriorityManager`, adds a Start Menu shortcut, and launches the app.
 
+<img src="docs/taskbar.png" alt="The app's icon, three white bars on a blue tile, in the taskbar with its window preview" width="240">
+
 It needs the [Windows App Runtime](https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads) 2.6.4 or later (x64). Most Windows 11 PCs already have it; if yours doesn't, the app offers the download when it starts.
 
 The MSI isn't code-signed, so the first time, SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**.
