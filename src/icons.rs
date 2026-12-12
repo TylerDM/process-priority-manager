@@ -5,27 +5,22 @@
 //! registration, then the search path. The shell draws the icon, which covers
 //! packaged apps too, and it is encoded as a PNG for the window to show.
 
+use crate::processes;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, SIZE};
+use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits,
     GetObjectW, HBITMAP, HGDIOBJ, ReleaseDC,
 };
 use windows::Win32::Storage::FileSystem::SearchPathW;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
-use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-};
 use windows::Win32::UI::Shell::{
     IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY,
 };
-use windows::core::{HSTRING, PWSTR};
+use windows::core::HSTRING;
 use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
 
 /// Pixels. The list shows icons at 24 DIPs, so this stays sharp at 200% scale.
@@ -42,7 +37,7 @@ pub fn load(images: Vec<String>) -> HashMap<String, Vec<u8>> {
     std::thread::spawn(move || {
         // SAFETY: paired with CoUninitialize on this thread, which ends here.
         let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        let running = running_programs();
+        let running = processes::paths();
         let icons = images
             .into_iter()
             .filter_map(|image| {
@@ -78,59 +73,6 @@ fn find(image: &str) -> Option<PathBuf> {
     let len = unsafe { SearchPathW(None, &HSTRING::from(image), None, Some(&mut buffer), None) };
     let len = len as usize;
     (len > 0 && len < buffer.len()).then(|| PathBuf::from(OsString::from_wide(&buffer[..len])))
-}
-
-/// The full path of every running program this user can see, by lowercase
-/// file name.
-fn running_programs() -> HashMap<String, PathBuf> {
-    let mut programs = HashMap::new();
-    // SAFETY: the snapshot handle is closed below; the entry is sized as the
-    // API requires.
-    unsafe {
-        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-            return programs;
-        };
-        let mut entry = PROCESSENTRY32W {
-            dwSize: size_of::<PROCESSENTRY32W>() as u32,
-            ..Default::default()
-        };
-        let mut next = Process32FirstW(snapshot, &mut entry);
-        while next.is_ok() {
-            let name = wide_str(&entry.szExeFile).to_lowercase();
-            if !programs.contains_key(&name)
-                && let Some(path) = process_path(entry.th32ProcessID)
-            {
-                programs.insert(name, path);
-            }
-            next = Process32NextW(snapshot, &mut entry);
-        }
-        _ = CloseHandle(snapshot);
-    }
-    programs
-}
-
-fn process_path(pid: u32) -> Option<PathBuf> {
-    // SAFETY: the handle is closed before returning; the buffer outlives the
-    // call and its length is passed in.
-    unsafe {
-        let process: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buffer = [0u16; 1024];
-        let mut len = buffer.len() as u32;
-        let result = QueryFullProcessImageNameW(
-            process,
-            PROCESS_NAME_WIN32,
-            PWSTR(buffer.as_mut_ptr()),
-            &mut len,
-        );
-        _ = CloseHandle(process);
-        result.ok()?;
-        Some(PathBuf::from(OsString::from_wide(&buffer[..len as usize])))
-    }
-}
-
-fn wide_str(buffer: &[u16]) -> String {
-    let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
-    String::from_utf16_lossy(&buffer[..len])
 }
 
 /// The shell's icon for `path`, as a PNG.

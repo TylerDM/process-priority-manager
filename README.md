@@ -5,6 +5,7 @@ A small Windows app for choosing the CPU and disk priority Windows starts each p
 ![Process Priority Manager listing cargo.exe and rustc.exe at below normal and SnippingTool.exe at high CPU priority](docs/screenshot.png)
 
 - **Add a program** by name (`cargo`, `cargo.exe`, or a full path) with a CPU priority (Low, Below normal, Normal, Above normal, High) and a disk priority (Very low, Low, Normal). Either can be left at **Windows default**.
+- **Choose a running program** fills in the name from a list of what's running now, the most CPU intensive first.
 - **Change** a program's priorities from its row; changes are saved as soon as you pick them.
 - **Remove** a program to let Windows choose again.
 - **Quick start** adds the Rust toolchain (`cargo.exe`, `rustc.exe`) at below normal CPU and low disk priority.

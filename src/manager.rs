@@ -10,6 +10,7 @@ use crate::elevation;
 use crate::icons;
 use crate::package;
 use crate::priority::{CpuPriority, IoPriority, Rule, normalize_image};
+use crate::processes::{self, Program};
 use crate::store::{self, Store};
 use crate::update::{self, Release};
 use std::collections::{HashMap, HashSet};
@@ -32,6 +33,8 @@ const ACTION_WIDTH: f64 = 40.0;
 const ICON_WIDTH: f64 = 24.0;
 const CARD_PADDING: f64 = 16.0;
 const CONTENT_MAX_WIDTH: f64 = 1000.0;
+const PICKER_WIDTH: f64 = 440.0;
+const PICKER_HEIGHT: f64 = 360.0;
 
 const DEFAULT_LABEL: &str = "Windows default";
 
@@ -57,6 +60,16 @@ pub struct Manager {
     /// each is looked up once (Refresh retries the ones not found).
     icons: HashMap<String, EncodedImage>,
     icons_requested: HashSet<String>,
+    /// The running-programs dialog, while it is open.
+    picker: Option<Picker>,
+}
+
+struct Picker {
+    /// Measures CPU use; cancelled if the dialog closes first.
+    task: ComponentTask,
+    /// `None` until CPU use has been measured.
+    programs: Option<Vec<Program>>,
+    selected: Option<usize>,
 }
 
 /// Where the GitHub release check is. The app checks once when it opens;
@@ -93,6 +106,10 @@ pub enum Message {
     NameChanged(String),
     NewCpuChanged(Option<usize>),
     NewIoChanged(Option<usize>),
+    OpenPicker,
+    ProgramsLoaded(Vec<Program>),
+    ProgramSelected(Option<usize>),
+    PickerClosed(ContentDialogResult),
     Add,
     AddRustToolchain,
     CpuChanged(String, Option<usize>),
@@ -231,14 +248,33 @@ impl Manager {
         }
     }
 
-    /// Looks up, off the UI thread, the icons of listed programs not yet
-    /// looked up.
+    /// Fills in the name of the program chosen in the dialog, ready to add
+    /// with the priorities in the form.
+    fn close_picker(&mut self, result: ContentDialogResult) {
+        let Some(picker) = self.picker.take() else {
+            return;
+        };
+        picker.task.cancel();
+        if result == ContentDialogResult::Primary
+            && let Some(programs) = picker.programs
+            && let Some(program) = picker.selected.and_then(|i| programs.get(i))
+        {
+            self.new_name = program.image.clone();
+            self.name_error = None;
+        }
+    }
+
+    /// Looks up, off the UI thread, the icons of listed programs, and those
+    /// in the picker, not yet looked up.
     fn request_icons(&mut self, context: &ComponentContext<Self>) {
+        let running = self.picker.iter().flat_map(|p| &p.programs).flatten();
         let missing: Vec<String> = self
             .rules
             .iter()
-            .filter(|r| self.icons_requested.insert(r.image.to_lowercase()))
-            .map(|r| r.image.clone())
+            .map(|r| &r.image)
+            .chain(running.map(|p| &p.image))
+            .filter(|image| self.icons_requested.insert(image.to_lowercase()))
+            .cloned()
             .collect();
         if !missing.is_empty() {
             _ = context.spawn_background(move |_| Message::IconsLoaded(icons::load(missing)));
@@ -291,6 +327,7 @@ impl Component for Manager {
             update: UpdateState::Idle,
             icons: HashMap::new(),
             icons_requested: HashSet::new(),
+            picker: None,
         };
         manager.reload();
         manager.request_icons(context);
@@ -311,6 +348,29 @@ impl Component for Manager {
                 self.new_io = index;
                 self.name_error = None;
             }
+            Message::OpenPicker => {
+                if self.picker.is_none() {
+                    self.picker = Some(Picker {
+                        task: context
+                            .spawn_background(|_| Message::ProgramsLoaded(processes::by_cpu_use())),
+                        programs: None,
+                        selected: None,
+                    });
+                }
+            }
+            Message::ProgramsLoaded(mut programs) => {
+                // Programs already listed are changed from their own row.
+                programs.retain(|p| self.existing_name(&p.image).is_none());
+                if let Some(picker) = &mut self.picker {
+                    picker.programs = Some(programs);
+                }
+            }
+            Message::ProgramSelected(index) => {
+                if let Some(picker) = &mut self.picker {
+                    picker.selected = index;
+                }
+            }
+            Message::PickerClosed(result) => self.close_picker(result),
             Message::Add => self.add(),
             Message::AddRustToolchain => {
                 for name in RUST_TOOLCHAIN {
@@ -603,6 +663,7 @@ impl Manager {
                     .into(),
             );
         }
+        form.push(self.picker_button(context));
 
         // Offered until both programs are listed, whatever their priorities.
         if !self.rust_toolchain_listed() {
@@ -626,6 +687,96 @@ impl Manager {
             "Add a program",
             None,
             card(StackPanel::new().spacing(12.0).children(form)),
+        )
+    }
+
+    /// Opens the dialog for choosing among the programs running now.
+    fn picker_button(&self, context: &mut ViewContext<Self>) -> View {
+        let chosen = self.picker.as_ref().is_some_and(|p| p.selected.is_some());
+        Button::new()
+            .is_enabled(self.elevated)
+            .on_click(context.message(Message::OpenPicker))
+            .content("Choose a running program")
+            .content_dialog(
+                ContentDialog::new()
+                    .title("Choose a running program")
+                    .content(self.picker_content(context))
+                    .primary_button_text("Choose")
+                    .is_primary_button_enabled(chosen)
+                    .default_button(ContentDialogButton::Primary)
+                    .close_button_text("Cancel")
+                    .is_open(self.picker.is_some())
+                    .on_closed(context.callback(Message::PickerClosed)),
+            )
+    }
+
+    fn picker_content(&self, context: &mut ViewContext<Self>) -> View {
+        let programs = self.picker.as_ref().and_then(|p| p.programs.as_ref());
+        let body: View = match programs {
+            None => StackPanel::new()
+                .spacing(12.0)
+                .height(PICKER_HEIGHT)
+                .children((
+                    ProgressRing::new()
+                        .is_active(self.picker.is_some())
+                        .margin(Thickness::new(0.0, 120.0, 0.0, 0.0))
+                        .horizontal_alignment(HorizontalAlignment::Center),
+                    TextBlock::new()
+                        .text("Measuring CPU use…")
+                        .horizontal_alignment(HorizontalAlignment::Center),
+                ))
+                .into(),
+            Some(programs) => ListView::new()
+                .selection_mode(ListViewSelectionMode::Single)
+                .selected_index(self.picker.as_ref().and_then(|p| p.selected))
+                .height(PICKER_HEIGHT)
+                .automation_name("Running programs")
+                .items(programs.iter().map(|program| self.picker_item(program)))
+                .on_selection_changed(context.callback(Message::ProgramSelected))
+                .into(),
+        };
+        StackPanel::new()
+            .spacing(12.0)
+            .width(PICKER_WIDTH)
+            .children((
+                caption("The most CPU intensive are first. Programs already added aren't shown."),
+                body,
+            ))
+            .into()
+    }
+
+    fn picker_item(&self, program: &Program) -> DataItem {
+        let cpu = format!("{:.1}%", program.cpu_percent);
+        let processes = match program.processes {
+            1 => "1 process".to_string(),
+            n => format!("{n} processes"),
+        };
+        DataItem::new(
+            program.image.to_lowercase(),
+            format!("{}, {cpu} CPU, {processes}", program.image),
+        )
+        .content(
+            Grid::new()
+                .columns([
+                    GridLength::Pixel(ICON_WIDTH),
+                    GridLength::STAR,
+                    GridLength::Auto,
+                ])
+                .column_spacing(12.0)
+                .margin(Thickness::new(0.0, 8.0, 0.0, 8.0))
+                .children((
+                    self.program_icon(&program.image),
+                    StackPanel::new().grid_column(1).children((
+                        TextBlock::new()
+                            .text(program.image.as_str())
+                            .text_trimming(TextTrimming::CharacterEllipsis),
+                        caption(&processes),
+                    )),
+                    TextBlock::new()
+                        .text(cpu)
+                        .vertical_alignment(VerticalAlignment::Center)
+                        .grid_column(2),
+                )),
         )
     }
 

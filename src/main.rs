@@ -7,6 +7,7 @@ mod icons;
 mod manager;
 mod package;
 mod priority;
+mod processes;
 mod store;
 mod update;
 
