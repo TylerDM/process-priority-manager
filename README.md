@@ -64,7 +64,7 @@ pwsh -File install.ps1
 
 ### Microsoft Store package
 
-`scripts/build-msix.ps1` builds `target\msix\ProcessPriorityManager.msix`, the package for the Microsoft Store, from the same exe. The manifest is `installer\msix\AppxManifest.xml`; the package identity Partner Center assigns goes in `installer\msix\store.json` (it holds placeholders until the name is reserved). The package is unsigned, because the Store signs it.
+`scripts/build-msix.ps1` builds `target\msix\ProcessPriorityManager.msix`, the package for the Microsoft Store, from the same exe. The manifest is `installer\msix\AppxManifest.xml`; the package identity Partner Center assigns goes in `installer\msix\store.json`. The Store copy is called **Launch Priority Manager**, because "Process Priority Manager" was taken there. The package is unsigned, because the Store signs it.
 
 The exe notices when it runs from a package and behaves as a Store app should:
 
@@ -73,7 +73,7 @@ The exe notices when it runs from a package and behaves as a Store app should:
 
 The priorities themselves live in the real HKLM in both installs, so the MSI and Store versions see the same settings, and uninstalling either keeps them.
 
-To try the packaged app, turn on Developer Mode (Settings → System → For developers), quit any other running copy, and run `scripts/build-msix.ps1 -Register`. `Get-AppxPackage *ProcessPriorityManager* | Remove-AppxPackage` removes it.
+To try the packaged app, turn on Developer Mode (Settings → System → For developers), quit any other running copy, and run `scripts/build-msix.ps1 -Register`. `Get-AppxPackage *LaunchPriorityManager* | Remove-AppxPackage` removes it.
 
 ## Releasing
 

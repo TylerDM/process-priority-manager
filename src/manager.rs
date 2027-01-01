@@ -460,7 +460,7 @@ impl Component for Manager {
     }
 
     fn view(&self, _input: &(), context: &mut ViewContext<Self>) -> View {
-        context.window_title("Process Priority Manager");
+        context.window_title(package::app_name());
         let mut visuals = WindowVisuals::new()
             .backdrop(SystemBackdrop::Mica)
             .client_size(960.0, 720.0);
@@ -493,7 +493,7 @@ impl Component for Manager {
         sections.push(KeyedView::new("footer", footer(&self.update, context)));
 
         let title_bar = TitleBar::new()
-            .title("Process Priority Manager")
+            .title(package::app_name())
             .icon(Icon::image_data(EncodedImage::from_static(ICON_PNG)))
             .grid_row(0);
 
@@ -963,7 +963,7 @@ fn footer(update: &UpdateState, context: &mut ViewContext<Manager>) -> View {
     ];
     match status {
         _ if package::is_packaged() => version_line.push(
-            caption("The Microsoft Store keeps Process Priority Manager up to date.")
+            caption("The Microsoft Store keeps Launch Priority Manager up to date.")
                 .vertical_alignment(VerticalAlignment::Center)
                 .into(),
         ),

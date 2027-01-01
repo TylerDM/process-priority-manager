@@ -1,6 +1,7 @@
 {
-  "$comment": "The package identity Partner Center assigns: Apps and games > Process Priority Manager > Product identity. These are placeholders until the name is reserved; a package built with them installs locally but the Store rejects it.",
-  "identityName": "ProcessPriorityManager.Placeholder",
-  "publisher": "CN=00000000-0000-0000-0000-000000000000",
-  "publisherDisplayName": "Process Priority Manager"
+  "$comment": "The package identity Partner Center assigned: Apps and games > Launch Priority Manager > Product identity. displayName is the reserved Store name; keep it the same as app_name() in src/package.rs.",
+  "identityName": "tylerdm.LaunchPriorityManager",
+  "publisher": "CN=D48DB1C6-F2EF-4552-8CB6-7C14543803C3",
+  "publisherDisplayName": "tylerdm",
+  "displayName": "Launch Priority Manager"
 }

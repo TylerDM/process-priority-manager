@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   The Microsoft Store package. scripts/build-msix.ps1 fills in the $(...)
-  values: the version from Cargo.toml, the identity from store.json.
+  values: the version from Cargo.toml, the identity and name from store.json.
 
   The Store installs the Windows App Runtime for us (the PackageDependency
   below) and keeps the app updated, so the packaged app skips its own update
@@ -31,7 +31,7 @@
     ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>Process Priority Manager</DisplayName>
+    <DisplayName>$(DisplayName)</DisplayName>
     <PublisherDisplayName>$(PublisherDisplayName)</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -51,7 +51,7 @@
   <Applications>
     <Application Id="ProcessPriorityManager" Executable="process-priority-manager.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="Process Priority Manager"
+        DisplayName="$(DisplayName)"
         Description="Choose the CPU and disk priority Windows starts each program at."
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"

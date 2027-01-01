@@ -12,7 +12,7 @@
     -Register also registers the staged package for the current user, so you
     can try the packaged app without signing it. That needs Developer Mode
     (Settings > System > For developers), and close any running copy first. Remove it again with
-    Get-AppxPackage *ProcessPriorityManager* | Remove-AppxPackage.
+    Get-AppxPackage *LaunchPriorityManager* | Remove-AppxPackage.
 
 .EXAMPLE
     ./scripts/build-msix.ps1 -Register
@@ -43,6 +43,7 @@ try {
     $manifest = (Get-Content installer\msix\AppxManifest.xml -Raw).
         Replace('$(Version)', "$version.0").
         Replace('$(IdentityName)', [Security.SecurityElement]::Escape($store.identityName)).
+        Replace('$(DisplayName)', [Security.SecurityElement]::Escape($store.displayName)).
         Replace('$(Publisher)', [Security.SecurityElement]::Escape($store.publisher)).
         Replace('$(PublisherDisplayName)', [Security.SecurityElement]::Escape($store.publisherDisplayName))
     [IO.File]::WriteAllText("$layout\AppxManifest.xml", $manifest)
@@ -64,11 +65,33 @@ try {
     $source.Dispose()
     $icon.Dispose()
 
-    # makeappx comes with the Windows SDK; take the newest.
+    # The taskbar, Start and Alt+Tab icons, one per size in app.ico, whose
+    # images are already PNGs. Without the "unplated" names Windows draws the
+    # icon on a square plate, which hides its rounded corners.
+    $ico = [IO.File]::ReadAllBytes((Join-Path $root 'assets\app.ico'))
+    for ($i = 0; $i -lt [BitConverter]::ToUInt16($ico, 4); $i++) {
+        $entry = 6 + 16 * $i
+        $size = if ($ico[$entry]) { $ico[$entry] } else { 256 }
+        $start = [BitConverter]::ToInt32($ico, $entry + 12)
+        $png = $ico[$start..($start + [BitConverter]::ToInt32($ico, $entry + 8) - 1)]
+        foreach ($form in '', '_altform-unplated', '_altform-lightunplated') {
+            [IO.File]::WriteAllBytes("$layout\Assets\Square44x44Logo.targetsize-$size$form.png", $png)
+        }
+    }
+
+    # makeappx and makepri come with the Windows SDK; take the newest.
     $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
         Sort-Object { [version]$_.Directory.Parent.Name } |
         Select-Object -Last 1
     if (-not $makeappx) { throw 'makeappx.exe not found: install the Windows SDK' }
+    $makepri = Join-Path $makeappx.DirectoryName 'makepri.exe'
+
+    # The index Windows finds those sizes through; it ignores them without one.
+    $config = Join-Path $out 'priconfig.xml'
+    & $makepri createconfig /cf $config /dq en-US /o | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'makepri createconfig failed' }
+    & $makepri new /pr $layout /cf $config /mn "$layout\AppxManifest.xml" /of "$layout\resources.pri" /o | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'makepri new failed' }
 
     $package = Join-Path $out 'ProcessPriorityManager.msix'
     & $makeappx.FullName pack /o /h SHA256 /d $layout /p $package | Out-Null

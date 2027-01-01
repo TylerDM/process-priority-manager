@@ -24,6 +24,16 @@ pub fn is_packaged() -> bool {
     })
 }
 
+/// The name to show. "Process Priority Manager" was taken in the Store, so the
+/// package has its own: `displayName` in installer/msix/store.json.
+pub fn app_name() -> &'static str {
+    if is_packaged() {
+        "Launch Priority Manager"
+    } else {
+        "Process Priority Manager"
+    }
+}
+
 /// Where Windows puts the package's execution alias. Starting the alias,
 /// unlike the exe inside the package folder, starts the app as the package.
 pub fn alias_path() -> Option<PathBuf> {
