@@ -319,7 +319,7 @@ impl Component for Manager {
             error: None,
             new_name: String::new(),
             new_cpu: Some(cpu_index(Some(CpuPriority::BelowNormal))),
-            new_io: Some(io_index(Some(IoPriority::Low))),
+            new_io: Some(io_index(None)),
             name_error: None,
             confirm_remove: None,
             name_ref: ElementRef::new(),
