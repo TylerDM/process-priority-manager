@@ -1,5 +1,5 @@
 //! Minimal HTTPS GET over WinHTTP, which uses the system's proxy settings and
-//! certificate store and follows redirects.
+//! certificate store.
 
 use std::ffi::c_void;
 use windows::Win32::Networking::WinHttp::*;
@@ -29,9 +29,21 @@ fn handle(raw: *mut c_void, what: &str) -> Result<Handle, String> {
     }
 }
 
-/// Fetches `url` (https only) and returns the status code and body.
-pub fn get(url: &str) -> Result<(u32, Vec<u8>), String> {
-    let fail = |what: &str, e: windows::core::Error| format!("{what} failed: {}", e.message());
+fn fail(what: &str, e: windows::core::Error) -> String {
+    format!("{what} failed: {}", e.message())
+}
+
+/// A request whose response headers have arrived. The fields close in this
+/// order: the request before the connection and session it belongs to.
+struct Response {
+    request: Handle,
+    _connection: Handle,
+    _session: Handle,
+    status: u32,
+}
+
+/// Requests `url` (https only), following redirects if asked to.
+fn send(url: &str, follow_redirects: bool) -> Result<Response, String> {
     unsafe {
         let mut host = [0u16; 256];
         let mut path = vec![0u16; 4096];
@@ -87,6 +99,15 @@ pub fn get(url: &str) -> Result<(u32, Vec<u8>), String> {
             "Opening the request",
         )?;
 
+        if !follow_redirects {
+            WinHttpSetOption(
+                Some(request.0),
+                WINHTTP_OPTION_DISABLE_FEATURE,
+                Some(&WINHTTP_DISABLE_REDIRECTS.to_ne_bytes()),
+            )
+            .map_err(|e| fail("Turning off redirects", e))?;
+        }
+
         WinHttpSendRequest(request.0, None, None, 0, 0, 0)
             .map_err(|e| fail("Sending the request", e))?;
         WinHttpReceiveResponse(request.0, std::ptr::null_mut())
@@ -103,7 +124,46 @@ pub fn get(url: &str) -> Result<(u32, Vec<u8>), String> {
             std::ptr::null_mut(),
         )
         .map_err(|e| fail("Reading the status", e))?;
+        Ok(Response {
+            request,
+            _connection: connection,
+            _session: session,
+            status,
+        })
+    }
+}
 
+/// Returns the status code of `url` and, if it redirects, where to.
+pub fn redirect(url: &str) -> Result<(u32, Option<String>), String> {
+    let response = send(url, false)?;
+    let mut location = [0u16; 4096];
+    let mut size = size_of_val(&location) as u32;
+    // Fails when there is no Location header: not a redirect.
+    let found = unsafe {
+        WinHttpQueryHeaders(
+            response.request.0,
+            WINHTTP_QUERY_LOCATION,
+            PCWSTR::null(),
+            Some(location.as_mut_ptr().cast()),
+            &mut size,
+            std::ptr::null_mut(),
+        )
+    };
+    // The size comes back in bytes, without the terminating null.
+    let location = found
+        .ok()
+        .map(|()| String::from_utf16_lossy(&location[..size as usize / 2]));
+    Ok((response.status, location))
+}
+
+/// Fetches `url`, following redirects, and returns the status code and body.
+pub fn get(url: &str) -> Result<(u32, Vec<u8>), String> {
+    let Response {
+        ref request,
+        status,
+        ..
+    } = send(url, true)?;
+    unsafe {
         let mut body = Vec::new();
         loop {
             let mut available = 0u32;

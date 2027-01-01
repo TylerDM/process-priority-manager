@@ -3,13 +3,13 @@
 //! The calls block, so the window runs them with `spawn_background`.
 
 use crate::http;
-use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-const LATEST_RELEASE: &str =
-    "https://api.github.com/repos/TylerDM/process-priority-manager/releases/latest";
-/// The release workflow always names the installer this.
-const ASSET_NAME: &str = "ProcessPriorityManager.msi";
+/// Redirects to the newest release's installer, whose address names the
+/// version: `.../releases/download/v1.2.3/ProcessPriorityManager.msi`. The
+/// release workflow always gives the installer this name. GitHub's API would
+/// say the same, but it allows only 60 requests an hour per network.
+const LATEST_MSI: &str = "https://github.com/TylerDM/process-priority-manager/releases/latest/download/ProcessPriorityManager.msi";
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -28,46 +28,43 @@ fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
 
 /// The latest release, if it's newer than this build.
 pub fn check() -> Result<Option<Release>, String> {
-    #[derive(Deserialize)]
-    struct Asset {
-        name: String,
-        browser_download_url: String,
-    }
-    #[derive(Deserialize)]
-    struct GitHubRelease {
-        tag_name: String,
-        assets: Vec<Asset>,
-    }
-
-    let (status, body) = http::get(LATEST_RELEASE)?;
-    match status {
-        200 => {}
-        // No releases published yet.
-        404 => return Ok(None),
-        _ => return Err(format!("GitHub returned HTTP {status}")),
-    }
-    let release: GitHubRelease =
-        serde_json::from_slice(&body).map_err(|e| format!("Unexpected reply from GitHub: {e}"))?;
-    let (Some(latest), Some(current)) = (
-        parse_version(&release.tag_name),
-        parse_version(CURRENT_VERSION),
-    ) else {
-        return Ok(None);
-    };
-    if latest <= current {
-        return Ok(None);
-    }
-    let msi = release
-        .assets
-        .into_iter()
-        .find(|asset| asset.name.eq_ignore_ascii_case(ASSET_NAME))
-        .ok_or_else(|| format!("Release {} has no {ASSET_NAME}", release.tag_name))?;
-    Ok(Some(Release {
-        version: release.tag_name.trim_start_matches('v').to_string(),
-        msi_url: msi.browser_download_url,
-    }))
+    Ok(latest()?.filter(|release| is_newer(&release.version, CURRENT_VERSION)))
 }
 
+fn is_newer(version: &str, current: &str) -> bool {
+    parse_version(version) > parse_version(current)
+}
+
+fn latest() -> Result<Option<Release>, String> {
+    let (status, location) = http::redirect(LATEST_MSI).map_err(|e| {
+        format!("GitHub couldn't be reached. Check your internet connection and try again. ({e})")
+    })?;
+    release_from(status, location)
+}
+
+/// Reads the release from GitHub's answer to `LATEST_MSI`.
+fn release_from(status: u32, location: Option<String>) -> Result<Option<Release>, String> {
+    match (status, location) {
+        (301 | 302 | 303 | 307 | 308, Some(msi_url)) => {
+            let version = msi_url
+                .split_once("/releases/download/v")
+                .and_then(|(_, rest)| rest.split_once('/'))
+                .map(|(version, _)| version)
+                .filter(|version| parse_version(version).is_some())
+                .ok_or("GitHub sent an unexpected reply. Try again later.")?
+                .to_string();
+            Ok(Some(Release { version, msi_url }))
+        }
+        // No releases published yet.
+        (404, _) => Ok(None),
+        (403 | 429, _) => Err(
+            "GitHub is getting too many requests from your network. Try again in an hour.".into(),
+        ),
+        _ => Err(format!(
+            "GitHub is having a problem (HTTP {status}). Try again later."
+        )),
+    }
+}
 /// Downloads the release's MSI into the temp folder.
 pub fn download(release: &Release) -> Result<PathBuf, String> {
     let (status, body) = http::get(&release.msi_url)?;
@@ -94,15 +91,37 @@ pub fn install(msi: &Path) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_version;
+    use super::*;
 
     /// Talks to GitHub, so it only runs when asked:
     /// `cargo test -- --ignored live_check`.
     #[test]
     #[ignore]
     fn live_check() {
-        let result = super::check();
-        assert!(result.is_ok(), "{result:?}");
+        let release = latest().unwrap().unwrap();
+        let (status, body) = http::get(&release.msi_url).unwrap();
+        assert_eq!(status, 200);
+        // The signature every MSI starts with.
+        assert!(body.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]));
+    }
+
+    #[test]
+    fn reads_the_release_from_the_redirect() {
+        let url = "https://github.com/o/r/releases/download/v1.10.2/ProcessPriorityManager.msi";
+        let release = release_from(302, Some(url.into())).unwrap().unwrap();
+        assert_eq!(release.version, "1.10.2");
+        assert_eq!(release.msi_url, url);
+        assert!(is_newer(&release.version, "1.9.9"));
+        assert!(!is_newer(&release.version, "1.10.2"));
+    }
+
+    #[test]
+    fn other_answers_are_no_release_or_an_error() {
+        assert_eq!(release_from(404, None), Ok(None));
+        assert!(release_from(302, Some("https://github.com/login".into())).is_err());
+        for status in [200, 302, 403, 429, 500] {
+            assert!(release_from(status, None).is_err());
+        }
     }
 
     #[test]
