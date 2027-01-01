@@ -7,6 +7,7 @@
 //! button.
 
 use crate::elevation;
+use crate::exit;
 use crate::icons;
 use crate::package;
 use crate::priority::{CpuPriority, IoPriority, Rule, normalize_image};
@@ -15,6 +16,7 @@ use crate::store::{self, Store};
 use crate::update::{self, Release};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use windows::Win32::Foundation::HWND;
 use windows_reactor::*;
 
 const ICON_PNG: &[u8] = include_bytes!("../assets/app.png");
@@ -119,6 +121,7 @@ pub enum Message {
     Refresh,
     Elevate,
     DismissError,
+    WindowHooked,
 }
 
 // Combo box index 0 is "Windows default"; the rest follow `ALL`.
@@ -311,6 +314,10 @@ impl Component for Manager {
     type Input = ();
 
     fn create(_input: &(), context: &ComponentContext<Self>) -> Self {
+        _ = context.run_window(|window| {
+            exit::on_close_request(HWND(window.as_raw()));
+            Message::WindowHooked
+        });
         check_for_updates(context, false);
         let mut manager = Self {
             store: Store::system(),
@@ -419,11 +426,12 @@ impl Component for Manager {
             }
             Message::Elevate => {
                 if elevation::relaunch_elevated() {
-                    std::process::exit(0);
+                    exit::now(0);
                 }
                 // Declined at the UAC prompt: stay open, read-only.
             }
             Message::DismissError => self.error = None,
+            Message::WindowHooked => {}
             Message::CheckForUpdates if package::is_packaged() => {}
             Message::CheckForUpdates => {
                 self.update = UpdateState::Checking { manual: true };
@@ -451,7 +459,7 @@ impl Component for Manager {
             }
             Message::Downloaded(Ok(msi)) => match update::install(&msi) {
                 // The installer replaces the exe, so get out of its way.
-                Ok(()) => std::process::exit(0),
+                Ok(()) => exit::now(0),
                 Err(e) => self.update_failed(format!("Couldn't start the installer: {e}")),
             },
             Message::Downloaded(Err(e)) => self.update_failed(e),

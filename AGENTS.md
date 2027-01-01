@@ -22,6 +22,7 @@ edits those values.
 | `src/processes.rs` | lists running programs, their paths and their CPU use                |
 | `src/icons.rs`     | finds each program's exe and turns its shell icon into a PNG         |
 | `src/elevation.rs` | is-elevated check and "Restart as administrator"                     |
+| `src/exit.rs`      | ends the process when its window closes, before WinUI's teardown     |
 | `src/update.rs`    | GitHub release check on open, MSI download and install               |
 | `src/http.rs`      | minimal HTTPS GET over WinHTTP                                       |
 | `src/package.rs`   | whether this copy runs from the Store's MSIX package; its alias path |
